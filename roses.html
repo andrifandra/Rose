@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roses</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital@1&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #000; color: #f6e7e9; font: 15px system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; cursor: pointer; }
+  .panel { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+           display: flex; align-items: center; gap: 22px; padding: 12px 26px; white-space: nowrap;
+           border-radius: 99px; background: #1a070bcc; border: 1px solid #d9a0784d;
+           box-shadow: 0 8px 30px #c20d2833; backdrop-filter: blur(8px);
+           font: italic 22px 'Cormorant Garamond', Georgia, serif; }
+  .group { display: flex; align-items: center; gap: 12px; }
+  output { min-width: 1ch; font-size: 28px; color: #f2b8a2; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 130px; height: 2px;
+           background: linear-gradient(90deg, #c20d28, #f2b8a2); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px;
+           border-radius: 50% 0 50% 50%; background: #e0334f; cursor: grab; }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0;
+           border-radius: 50% 0 50% 50%; background: #e0334f; cursor: grab; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer;
+           outline: 1px solid transparent; outline-offset: 3px; }
+  .swatch[aria-pressed=true] { outline-color: #f2b8a2; }
+  input:focus-visible, .swatch:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+  @media (max-width: 560px) { .panel { flex-direction: column; gap: 10px; border-radius: 24px; } }
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="group">
+    <label for="count">Roses</label>
+    <input type="range" id="count" min="1" max="9" value="7">
+    <output id="out">7</output>
+  </div>
+  <div class="group">
+    <span>Color</span>
+    <button class="swatch" style="background:#c20d28" data-color="#c20d28" aria-label="Red" aria-pressed="true"></button>
+    <button class="swatch" style="background:#e8537d" data-color="#e8537d" aria-label="Pink" aria-pressed="false"></button>
+    <button class="swatch" style="background:#eaa416" data-color="#eaa416" aria-label="Yellow" aria-pressed="false"></button>
+    <button class="swatch" style="background:#eee3d3" data-color="#eee3d3" aria-label="White" aria-pressed="false"></button>
+  </div>
+  <input type="hidden" id="color" value="#c20d28">
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, .1, 100);
+scene.add(new THREE.HemisphereLight(0xfff1ee, 0x1a0508, .65));
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+sun.position.set(-4, 8, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
+sun.shadow.bias = -.0005;
+sun.shadow.normalBias = .02;
+scene.add(sun);
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// Build a curved surface from a function of u (base to tip) and v (side to side)
+function surface(fn, colorAt, material) {
+  const geo = new THREE.PlaneGeometry(1, 1, 28, 28);
+  const pos = geo.attributes.position, uv = geo.attributes.uv, colors = [];
+  for (let i = 0; i < pos.count; i++) {
+    const u = uv.getY(i), v = uv.getX(i) * 2 - 1;
+    pos.setXYZ(i, ...fn(u, v));
+    const c = colorAt(u, v).convertSRGBToLinear();
+    colors.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+const velvet = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .62 });
+const green = new THREE.MeshStandardMaterial({ color: 0x244d1b, roughness: .7 });
+
+// Petals spiral outward: tight and upright in the heart, open and curled outside
+function petal(i, total, base) {
+  const t = i / (total - 1), turn = i * 2.39996, shade = rand(-.035, .035);
+  const radius = .07 + t * .68, height = .95 + Math.sin(t * 3) * .16;
+  const spread = 1.9 - t * .8, open = Math.pow(t, 2.2) * .65, wave = rand(0, 6);
+  return surface((u, v) => {
+    const width = Math.pow(Math.sin(Math.min(u * 1.2, 1) * Math.PI / 2), .6)
+                * (1 - .4 * Math.pow(Math.max(0, u - .65) / .35, 2) * v * v);
+    const a = turn + v * spread * width * (1 - .25 * u * t);
+    const curl = t * .25 * Math.pow(u, 5);
+    const r = radius * Math.sin(u * Math.PI * .52) + open * u * u * u + curl
+            + .025 * v + Math.sin(v * 9 + wave) * .018 * u * u * t;
+    const y = height * (.55 * (1 - Math.cos(u * Math.PI / 2)) + .45 * u)
+            - open * .7 * u * u * u * u - curl * .7 - .13 * Math.pow(u, 4) * v * v;
+    return [Math.cos(a) * r, y, Math.sin(a) * r];
+  }, (u, v) => base.clone().offsetHSL(0, 0,
+       shade - .2 * Math.pow(1 - u, 1.6) + .06 * Math.pow(u, 6)
+       + .012 * Math.sin(v * 28) * u), velvet);
+}
+
+// Leaf or sepal: folded along the middle, pointed, finely toothed
+function leaf(length, width, color) {
+  return surface((u, v) => {
+    const w = width * Math.sin(Math.PI * Math.pow(u, .75)) * (1 + .06 * ((u * 14) % 1));
+    return [u * length, Math.abs(v) * w * .35 - u * u * length * .3, v * w];
+  }, (u, v) => new THREE.Color(color).offsetHSL(0, 0, Math.abs(v) < .08 ? .08 : .02 * Math.sin(u * 50 + Math.abs(v) * 9)), velvet);
+}
+
+function rose(color) {
+  const group = new THREE.Group(), head = new THREE.Group();
+  const base = new THREE.Color(color);
+  for (let i = 0; i < 38; i++) head.add(petal(i, 38, base));
+  for (let i = 0; i < 5; i++) {
+    const s = leaf(.75, .1, '#346322');
+    s.rotation.set(0, i * 1.256, -.15);
+    head.add(s);
+  }
+  const top = new THREE.Vector3(0, 3.3, 0);
+  head.position.copy(top);
+  head.rotation.order = 'XZY'; // spin first, then tilt outward
+
+  const curve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(), new THREE.Vector3(rand(-.25, .25), 1.8, -.1), top);
+  const stem = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .06, 10), green);
+  stem.castShadow = true;
+  group.add(stem, head);
+
+  [.45, .68].forEach((at, i) => {
+    const l = leaf(1, .3, '#285a1e');
+    l.position.copy(curve.getPoint(at));
+    l.rotation.set(.5, i ? Math.PI - .3 : .3, .25);
+    group.add(l);
+  });
+  group.userData = { head, hit: -100, side: 1 };
+  return group;
+}
+
+let roses = [];
+
+// Everything that turns together: the pot and the roses
+const bouquet = new THREE.Group();
+scene.add(bouquet);
+const clay = new THREE.MeshStandardMaterial({ color: 0xa9502f, roughness: .85, side: THREE.DoubleSide });
+const soil = new THREE.MeshStandardMaterial({ color: 0x24150d, roughness: 1 });
+const profile = [[0,-3.4], [.62,-3.4], [.9,-2.25], [1.05,-2.25], [1.05,-2.02], [.93,-2.02], [.88,-2.2]]
+  .map(([x, y]) => new THREE.Vector2(x, y));
+const pot = new THREE.Mesh(new THREE.LatheGeometry(profile, 64), clay);
+pot.geometry = pot.geometry.toNonIndexed();
+pot.geometry.computeVertexNormals();
+const earth = new THREE.Mesh(new THREE.CylinderGeometry(.9, .9, .05, 48), soil);
+earth.position.y = -2.17;
+pot.castShadow = pot.receiveShadow = earth.receiveShadow = true;
+bouquet.add(pot, earth);
+for (let i = 0; i < 90; i++) {
+  const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(.025, .065)), soil);
+  const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * .83;
+  pebble.position.set(Math.cos(a) * r, -2.13, Math.sin(a) * r);
+  bouquet.add(pebble);
+}
+
+// Petals that drift down behind the bouquet, forever
+const falling = Array.from({ length: 90 }, () => {
+  const p = new THREE.Mesh(new THREE.BufferGeometry(), velvet);
+  p.position.set(rand(-1, 1), rand(-6, 7), rand(-8, -2.5));
+  p.userData = { x: p.position.x, speed: rand(.5, 1.2), phase: rand(0, 6.28), spin: rand(.4, 1.6) };
+  p.scale.setScalar(rand(.6, 1.1));
+  scene.add(p);
+  return p;
+});
+let last = 0;
+
+function colorPetals(color) {
+  const base = new THREE.Color(color);
+  const shape = surface((u, v) => {
+    const w = .22 * Math.pow(Math.sin(Math.min(u * .85, 1) * Math.PI * .9), .7);
+    return [v * w, u * .42 - .21, .09 * v * v + .07 * u * u];
+  }, u => base.clone().offsetHSL(0, 0, .1 * u - .08), velvet).geometry;
+  falling[0].geometry.dispose();
+  falling.forEach(p => p.geometry = shape);
+}
+
+function drift(t) {
+  const step = Math.min(t - last, .05);
+  last = t;
+  falling.forEach(p => {
+    const d = p.userData;
+    p.position.y -= d.speed * step;
+    if (p.position.y < -7) p.position.y = 8; // back to the top
+    const wide = Math.max(4, 7 * camera.aspect);
+    p.position.x = d.x * wide + Math.sin(t * .7 + d.phase) * .5;
+    p.rotation.set(t * d.spin + d.phase, t * d.spin * .6, Math.sin(t + d.phase));
+  });
+}
+
+function build() {
+  colorPetals(document.getElementById('color').value);
+  roses.forEach(r => {
+    r.traverse(m => m.geometry && m.geometry.dispose());
+    bouquet.remove(r);
+  });
+  const n = +document.getElementById('count').value;
+  document.getElementById('out').textContent = n;
+  // One rose in the middle (from 4 up), the rest evenly spaced all around the pot
+  const middle = n >= 4 ? 1 : 0, ring = n - middle;
+  roses = Array.from({ length: n }, (_, i) => {
+    const center = i < middle, k = i - middle;
+    const angle = center ? 0 : k / ring * Math.PI * 2;
+    const lean = center ? 0 : n === 1 ? .08 : n < 4 ? .27 : ring > 6 && k % 2 ? .3 : .42;
+    const r = rose(document.getElementById('color').value);
+    const out = center ? 0 : .22;
+    if (!center && n >= 4) r.scale.setScalar(.92); // sit just below the middle rose
+    r.position.set(Math.sin(angle) * out, -2.3, Math.cos(angle) * out);
+    r.rotation.order = 'YXZ';
+    r.rotation.y = angle; // turn this rose to face its own side
+    r.userData.lean = lean;
+    r.userData.tilt = center ? .15 : .6;
+    r.userData.head.rotation.y = rand(0, 6.28);
+    bouquet.add(r);
+    return r;
+  });
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.position.set(0, 3, Math.max(12.5, 10 / camera.aspect));
+  camera.lookAt(0, -.45, 0);
+  camera.updateProjectionMatrix();
+}
+
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+const clock = new THREE.Clock();
+// Drag to turn all the way around; a tap without dragging makes a rose wave
+let startX = 0, lastX = 0, down = false, dragged = false;
+const view = renderer.domElement;
+view.style.touchAction = 'none';
+view.addEventListener('pointerdown', e => {
+  down = true; dragged = false;
+  startX = lastX = e.clientX;
+  view.setPointerCapture(e.pointerId);
+});
+view.addEventListener('pointermove', e => {
+  if (!down) return;
+  if (Math.abs(e.clientX - startX) > 6) dragged = true;
+  if (dragged) bouquet.rotation.y += (e.clientX - lastX) * .01;
+  lastX = e.clientX;
+});
+view.addEventListener('pointercancel', () => down = false);
+view.addEventListener('pointerup', e => {
+  down = false;
+  if (dragged) return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+  ray.setFromCamera(mouse, camera);
+  const found = ray.intersectObjects(roses, true)[0];
+  if (!found) return;
+  let obj = found.object;
+  while (!roses.includes(obj)) obj = obj.parent;
+  obj.userData.hit = clock.getElapsedTime();
+  obj.userData.side = mouse.x > 0 ? 1 : -1;
+});
+
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime();
+  drift(t);
+  roses.forEach((r, i) => {
+    const d = r.userData, age = t - d.hit, power = Math.exp(-age * 1.3);
+    const swing = Math.sin(age * 7) * power * d.side;
+    r.rotation.x = d.lean + Math.sin(age * 8) * power * d.side * .04;
+    r.rotation.z = Math.sin(t * .8 + i) * .012 + swing * .13;
+    d.head.rotation.z = swing * .2;
+    d.head.rotation.x = d.tilt + Math.sin(age * 9) * power * .08;
+  });
+  renderer.render(scene, camera);
+});
+
+document.getElementById('count').addEventListener('input', build);
+document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', () => {
+  document.getElementById('color').value = button.dataset.color;
+  document.querySelectorAll('.swatch').forEach(b => b.setAttribute('aria-pressed', b === button));
+  build();
+}));
+addEventListener('resize', resize);
+resize(); build();
+</script>
+</body>
+</html>
