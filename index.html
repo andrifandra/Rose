@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Roses</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital@1&display=swap" rel="stylesheet">
 <style>
@@ -27,6 +27,22 @@
   .swatch[aria-pressed=true] { outline-color: #f2b8a2; }
   input:focus-visible, .swatch:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
   @media (max-width: 560px) { .panel { flex-direction: column; gap: 10px; border-radius: 24px; } }
+  .panel { z-index: 10; }
+  html, body { width: 100%; height: 100%; }
+  canvas { position: fixed; top: 0; left: 0; width: 100% !important; height: 100% !important;
+           touch-action: none; }
+  /* Stops the flash that phones draw on every tap */
+  canvas, .panel, .swatch { -webkit-tap-highlight-color: transparent;
+           -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; outline-color: transparent; }
+  .swatch:focus-visible { outline-color: #fff; }
+  @media (max-width: 600px), (pointer: coarse) and (orientation: portrait) {
+    .panel { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; left: 12px; right: 12px;
+             transform: none; box-sizing: border-box; flex-direction: column; gap: 10px;
+             padding: 12px 16px; border-radius: 22px; font-size: 20px; }
+    .group { width: 100%; justify-content: center; }
+    input[type=range] { flex: 1; max-width: 220px; height: 3px; }
+    .swatch { width: 30px; height: 30px; }
+  }
 </style>
 </head>
 <body>
@@ -232,8 +248,9 @@ function build() {
 }
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
+  const width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
   camera.position.set(0, 3, Math.max(12.5, 10 / camera.aspect));
   camera.lookAt(0, -.45, 0);
   camera.updateProjectionMatrix();
@@ -260,7 +277,8 @@ view.addEventListener('pointercancel', () => down = false);
 view.addEventListener('pointerup', e => {
   down = false;
   if (dragged) return;
-  mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+  const box = view.getBoundingClientRect();
+  mouse.set((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2);
   ray.setFromCamera(mouse, camera);
   const found = ray.intersectObjects(roses, true)[0];
   if (!found) return;
